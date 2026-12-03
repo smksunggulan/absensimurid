@@ -1,218 +1,284 @@
-const SUPABASE_URL = "https://poqwhdfdhivldlzgsbzm.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBvcXdoZGZkaGl2bGRsemdzYnptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNTQ2MTcsImV4cCI6MjExMTgzMDYxN30.D4cOCE0czFeLM2-oXv2oSyoxWFSOqSKawb3XqGLSCdU";
-const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cetak Kartu QR Code Siswa - SMKS Unggulan Wakatobi</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 10mm;
+    }
+    @media print {
+      body { background: white !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .no-print { display: none !important; }
+      .print-grid {
+        display: grid !important;
+        grid-template-columns: repeat(2, 86mm) !important;
+        gap: 6mm !important;
+        justify-content: center !important;
+      }
+      .id-card-box {
+        break-inside: avoid;
+        page-break-inside: avoid;
+        box-shadow: none !important;
+      }
+    }
+    .id-card-box {
+      width: 86mm;
+      height: 54mm;
+      border-radius: 10px;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: #ffffff;
+    }
+    .frame-ganda { border: 3px double #0b3c5d; }
+    .frame-tunggal { border: 1.5px solid #0b3c5d; }
+    .frame-putus { border: 1.5px dashed #64748b; }
+  </style>
+</head>
+<body class="bg-slate-100 min-h-screen font-sans text-gray-800">
 
-let siswa = [], selected = new Set(), logoKiriData = '', logoKananData = '';
-let logoKiriFile = null, logoKananFile = null;
+  <!-- PANEL KONTROL (TIDAK IKUT TERCETAK) -->
+  <div class="no-print bg-[#0b3c5d] text-white shadow-md sticky top-0 z-50">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <i class="fa-solid fa-id-card text-xl text-amber-400"></i>
+        <div>
+          <h1 class="font-bold text-sm sm:text-base leading-tight">Cetak Kartu QR Code Siswa</h1>
+          <p id="header-school-label" class="text-[11px] text-blue-200">SMKS UNGGULAN WAKATOBI</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="loadCardData()" class="px-3 py-1.5 bg-blue-700 hover:bg-blue-600 rounded-xl text-xs font-bold flex items-center gap-1.5 transition">
+          <i class="fa-solid fa-rotate"></i> Muat Ulang
+        </button>
+        <button onclick="window.print()" class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-xs font-bold shadow flex items-center gap-1.5 transition">
+          <i class="fa-solid fa-print"></i> Cetak Kartu
+        </button>
+      </div>
+    </div>
 
-document.addEventListener('DOMContentLoaded', () => {
-  muatDataDanPengaturan();
-  document.getElementById('warna').addEventListener('change', buatPreview);
-  document.getElementById('bingkai').addEventListener('change', buatPreview);
-  document.getElementById('namaSekolah').addEventListener('input', buatPreview);
-  document.getElementById('logoKiri').addEventListener('change', e => bacaLogo(e, 'kiri'));
-  document.getElementById('logoKanan').addEventListener('change', e => bacaLogo(e, 'kanan'));
-});
+    <div class="bg-white text-gray-800 border-b border-gray-200">
+      <div class="max-w-5xl mx-auto px-4 py-3 grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        <div>
+          <label class="block text-[10px] font-bold text-gray-500 mb-1">Filter Kelas</label>
+          <select id="filter-kelas" onchange="renderCards()" class="w-full px-2.5 py-1.5 bg-slate-50 border border-gray-200 rounded-xl text-xs font-bold">
+            <option value="ALL">Semua Kelas</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold text-gray-500 mb-1">Cari Siswa</label>
+          <input type="text" id="search-nama" onkeyup="renderCards()" placeholder="Ketik nama / NISN..." class="w-full px-2.5 py-1.5 bg-slate-50 border border-gray-200 rounded-xl text-xs">
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold text-gray-500 mb-1">Tema Warna Kartu</label>
+          <select id="select-warna" onchange="saveCardStylePref(); renderCards();" class="w-full px-2.5 py-1.5 bg-slate-50 border border-gray-200 rounded-xl text-xs font-bold">
+            <option value="biru">Biru Navy (Resmi)</option>
+            <option value="hijau">Hijau Emerald</option>
+            <option value="indigo">Indigo Modern</option>
+            <option value="maroon">Merah Maroon</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold text-gray-500 mb-1">Bingkai Kartu</label>
+          <select id="select-bingkai" onchange="saveCardStylePref(); renderCards();" class="w-full px-2.5 py-1.5 bg-slate-50 border border-gray-200 rounded-xl text-xs font-bold">
+            <option value="ganda">Garis Ganda</option>
+            <option value="tunggal">Garis Tunggal</option>
+            <option value="putus">Garis Potong (Putus)</option>
+          </select>
+        </div>
+        <div class="col-span-2 sm:col-span-1 flex flex-col justify-end">
+          <div class="bg-blue-50 border border-blue-100 rounded-xl px-3 py-1.5 text-center">
+            <span class="block text-[9px] font-bold text-blue-600">Total Kartu Tampil</span>
+            <span id="total-cards-badge" class="text-sm font-black text-blue-900">0 Kartu</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
-function esc(x){ return String(x == null ? '' : x).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m])); }
-function escAttr(x){ return String(x == null ? '' : x).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
-function setStatus(t, bad = false){ const e = document.getElementById('status'); e.textContent = t; e.style.color = bad ? '#b91c1c' : '#166534'; }
+  <!-- AREA CETAK KARTU -->
+  <main class="max-w-5xl mx-auto p-4 sm:p-6">
+    <div id="loading-box" class="text-center py-12 text-xs font-bold text-gray-500">
+      <i class="fa-solid fa-spinner fa-spin text-lg text-blue-600 mb-2 block"></i>
+      Memuat data siswa dari server SMKS Unggulan Wakatobi...
+    </div>
+    <div id="cards-container" class="print-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 justify-items-center"></div>
+  </main>
 
-async function muatDataDanPengaturan() {
-  setStatus('Memuat data siswa & pengaturan dari Server...');
-  try {
-    const { data: stdData, error: stdError } = await supabaseClient
-      .from('siswa')
-      .select('*');
+  <script>
+    const SUPABASE_URL = 'https://poqwhdfdhivldlzgsbzm.supabase.co';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBvcXdoZGZkaGl2bGRsemdzYnptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzNzQ5ODQsImV4cCI6MjA5MTk1MDk4NH0.h2kZ3vZ2l2w7wM63b72fW1hT8lD5j7P8wA4zV0xR6yE';
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    if (stdError) throw stdError;
+    let allStudents = [];
+    let schoolConfig = {
+      SCHOOL_NAME: localStorage.getItem("SCHOOL_NAME") || "SMKS UNGGULAN WAKATOBI",
+      ACADEMIC_YEAR: localStorage.getItem("ACADEMIC_YEAR") || "2026/2027",
+      TEMPAT_TTD: localStorage.getItem("TEMPAT_TTD") || "Wakatobi",
+      PRINCIPAL_NAME: localStorage.getItem("PRINCIPAL_NAME") || "",
+      PRINCIPAL_NIP: localStorage.getItem("PRINCIPAL_NIP") || ""
+    };
 
-    siswa = (stdData || [])
-      .filter(s => !s.status || s.status === 'Aktif' || s.active === true)
-      .map(s => ({
-        id_siswa: s.id_siswa,
-        nama: s.nama_siswa || s.nama,
-        nisn: s.nisn || "-",
-        kelas: s.nama_kelas || s.kelas || "-",
-        ttl: s.ttl || "-",
-        qr_key: s.qr_code_key || s.id_siswa
-      }))
-      .sort((a, b) => a.nama.localeCompare(b.nama));
+    const THEME_MAP = {
+      biru: { headerBg: "#0b3c5d", accent: "#1d4ed8", badgeBg: "#eff6ff", badgeText: "#1e3a8a" },
+      hijau: { headerBg: "#065f46", accent: "#059669", badgeBg: "#ecfdf5", badgeText: "#064e3b" },
+      indigo: { headerBg: "#312e81", accent: "#4f46e5", badgeBg: "#eef2ff", badgeText: "#312e81" },
+      maroon: { headerBg: "#7f1d1d", accent: "#b91c1c", badgeBg: "#fef2f2", badgeText: "#7f1d1d" }
+    };
 
-    const { data: cfgData } = await supabaseClient.from('pengaturan_absensi').select('*');
-    const s = {};
-    if (cfgData) {
-      cfgData.forEach(item => s[item.kunci] = item.nilai);
+    function toProperName(str) {
+      if (!str) return "";
+      const parts = String(str).trim().split(",");
+      const mainName = parts[0].toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+      return parts.length > 1 ? `${mainName},${parts.slice(1).join(",")}` : mainName;
     }
 
-    document.getElementById('namaSekolah').value = s.SCHOOL_NAME || 'SMKS UNGGULAN WAKATOBI';
-    document.getElementById('warna').value = s.WARNA_KARTU || 'biru';
-    document.getElementById('bingkai').value = s.BINGKAI_KARTU || 'ganda';
-
-    const localKiri = localStorage.getItem("LOCAL_LOGO_KIRI");
-    const localKanan = localStorage.getItem("LOCAL_LOGO_KANAN");
-
-    if (localKiri) {
-      logoKiriData = localKiri;
-    } else {
-      const { data: daerahData } = supabaseClient.storage.from('media-sekolah').getPublicUrl('logo_kiri.png');
-      logoKiriData = daerahData ? daerahData.publicUrl : '';
+    function saveCardStylePref() {
+      localStorage.setItem("WARNA_KARTU", document.getElementById("select-warna").value);
+      localStorage.setItem("BINGKAI_KARTU", document.getElementById("select-bingkai").value);
     }
 
-    if (localKanan) {
-      logoKananData = localKanan;
-    } else {
-      const { data: sekolahData } = supabaseClient.storage.from('media-sekolah').getPublicUrl('logo_kanan.png');
-      logoKananData = sekolahData ? sekolahData.publicUrl : '';
-    }
+    async function loadCardData() {
+      const loadingBox = document.getElementById("loading-box");
+      loadingBox.classList.remove("hidden");
 
-    showLogo('kiri', logoKiriData);
-    showLogo('kanan', logoKananData);
+      const savedWarna = localStorage.getItem("WARNA_KARTU");
+      const savedBingkai = localStorage.getItem("BINGKAI_KARTU");
+      if (savedWarna) document.getElementById("select-warna").value = savedWarna;
+      if (savedBingkai) document.getElementById("select-bingkai").value = savedBingkai;
 
-    renderDaftar();
-    buatPreview();
-    setStatus('Berhasil memuat ' + siswa.length + ' data siswa SMKS Unggulan Wakatobi dari Server!');
-
-  } catch(err) {
-    setStatus('Error koneksi Server: ' + err.message, true);
-  }
-}
-
-function bacaLogo(ev, pos) {
-  const f = ev.target.files && ev.target.files[0];
-  if (!f) return;
-  if (f.size > 2000000) { alert('Ukuran logo maksimal 2 MB.'); ev.target.value = ''; return; }
-  
-  if (pos === 'kiri') logoKiriFile = f;
-  else logoKananFile = f;
-
-  const r = new FileReader();
-  r.onload = () => {
-    if (pos === 'kiri') {
-      logoKiriData = r.result;
-      localStorage.setItem("LOCAL_LOGO_KIRI", r.result);
-    } else {
-      logoKananData = r.result;
-      localStorage.setItem("LOCAL_LOGO_KANAN", r.result);
-    }
-    showLogo(pos, r.result);
-    buatPreview();
-  };
-  r.readAsDataURL(f);
-}
-
-function showLogo(pos, data) {
-  const el = document.getElementById(pos === 'kiri' ? 'prevKiri' : 'prevKanan');
-  if (data && data.trim() !== '') {
-    el.innerHTML = '<img src="' + data + '" style="max-height:80px; object-fit:contain;" onerror="this.onerror=null; this.parentElement.innerHTML=\'<span>Belum ada logo</span>\';">';
-  } else {
-    el.innerHTML = '<span>Belum ada logo</span>';
-  }
-}
-
-function hapusLogo(pos) {
-  if (pos === 'kiri') {
-    logoKiriData = '';
-    logoKiriFile = null;
-    localStorage.removeItem("LOCAL_LOGO_KIRI");
-    document.getElementById('logoKiri').value = '';
-    showLogo('kiri', '');
-  } else {
-    logoKananData = '';
-    logoKananFile = null;
-    localStorage.removeItem("LOCAL_LOGO_KANAN");
-    document.getElementById('logoKanan').value = '';
-    showLogo('kanan', '');
-  }
-  buatPreview();
-}
-
-async function simpanPengaturan() {
-  setStatus('Menyimpan pengaturan ke Server...');
-  try {
-    const schoolName = document.getElementById('namaSekolah').value.trim();
-    const warna = document.getElementById('warna').value;
-    const bingkai = document.getElementById('bingkai').value;
-
-    const settingsArray = [
-      { kunci: 'SCHOOL_NAME', nilai: schoolName },
-      { kunci: 'WARNA_KARTU', nilai: warna },
-      { kunci: 'BINGKAI_KARTU', nilai: bingkai }
-    ];
-
-    await supabaseClient.from('pengaturan_absensi').upsert(settingsArray, { onConflict: 'kunci' });
-    localStorage.setItem("SCHOOL_NAME", schoolName);
-
-    if (logoKiriFile) {
       try {
-        await supabaseClient.storage.from('media-sekolah').upload('logo_kiri.png', logoKiriFile, { upsert: true });
-      } catch(e) {}
+        const [{ data: cfgRows }, { data: stdRows, error }] = await Promise.all([
+          sb.from("pengaturan_absensi").select("*"),
+          sb.from("siswa").select("*")
+        ]);
+
+        if (cfgRows && Array.isArray(cfgRows)) {
+          cfgRows.forEach(c => {
+            if (c.kunci && c.nilai) schoolConfig[c.kunci] = c.nilai;
+          });
+          document.getElementById("header-school-label").innerText = `${schoolConfig.SCHOOL_NAME} (${schoolConfig.ACADEMIC_YEAR})`;
+          if (schoolConfig.WARNA_KARTU && !savedWarna) document.getElementById("select-warna").value = schoolConfig.WARNA_KARTU;
+          if (schoolConfig.BINGKAI_KARTU && !savedBingkai) document.getElementById("select-bingkai").value = schoolConfig.BINGKAI_KARTU;
+        }
+
+        if (error) throw error;
+
+        allStudents = (stdRows || [])
+          .filter(s => s.active === undefined || s.active === true || s.status_aktif === true)
+          .map(s => ({
+            id_siswa: String(s.id_siswa || s.peserta_didik_id || "").trim(),
+            qr_code_key: String(s.qr_code_key || s.id_siswa || "").trim(),
+            nisn: String(s.nisn || "-").trim(),
+            nis: String(s.nis || s.nipd || "-").trim(),
+            nama: toProperName(s.nama_siswa || s.nama || ""),
+            kelas: String(s.nama_kelas || s.kelas || "").trim(),
+            ttl: String(s.ttl || "-").trim(),
+            sumber_data: s.sumber_data || "DAPODIK"
+          }))
+          .filter(s => s.id_siswa && s.nama)
+          .sort((a, b) => a.kelas.localeCompare(b.kelas) || a.nama.localeCompare(b.nama));
+
+        const classes = [...new Set(allStudents.map(s => s.kelas))].filter(Boolean).sort();
+        const selectKelas = document.getElementById("filter-kelas");
+        const prevVal = selectKelas.value;
+        selectKelas.innerHTML = `<option value="ALL">Semua Kelas (${allStudents.length})</option>` +
+          classes.map(c => `<option value="${c}">${c}</option>`).join("");
+        if (classes.includes(prevVal)) selectKelas.value = prevVal;
+
+        loadingBox.classList.add("hidden");
+        renderCards();
+      } catch (err) {
+        loadingBox.innerHTML = `<span class="text-rose-600">Gagal memuat data: ${err.message}</span>`;
+      }
     }
 
-    if (logoKananFile) {
-      try {
-        await supabaseClient.storage.from('media-sekolah').upload('logo_kanan.png', logoKananFile, { upsert: true });
-      } catch(e) {}
+    function renderCards() {
+      const container = document.getElementById("cards-container");
+      const filterKelas = document.getElementById("filter-kelas").value;
+      const searchQ = document.getElementById("search-nama").value.toLowerCase().trim();
+      const warnaKey = document.getElementById("select-warna").value || "biru";
+      const bingkaiKey = document.getElementById("select-bingkai").value || "ganda";
+      const theme = THEME_MAP[warnaKey] || THEME_MAP.biru;
+
+      const filtered = allStudents.filter(s => {
+        const matchCls = (filterKelas === "ALL" || s.kelas === filterKelas);
+        const matchQ = !searchQ || s.nama.toLowerCase().includes(searchQ) || s.nisn.toLowerCase().includes(searchQ);
+        return matchCls && matchQ;
+      });
+
+      document.getElementById("total-cards-badge").innerText = `${filtered.length} Kartu`;
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="col-span-full text-center py-10 text-xs text-gray-400 font-bold">Tidak ada siswa yang sesuai filter.</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map((std, idx) => `
+        <div class="id-card-box frame-${bingkaiKey} shadow-sm bg-white">
+          <!-- Header Kartu -->
+          <div style="background:${theme.headerBg};" class="text-white px-2.5 py-1.5 flex items-center justify-between">
+            <div class="min-w-0">
+              <div class="text-[8px] font-bold tracking-wider uppercase opacity-85">KARTU PRESENSI DIGITAL SISWA</div>
+              <div class="text-[10px] font-extrabold truncate">${schoolConfig.SCHOOL_NAME}</div>
+            </div>
+            <span class="text-[8px] font-mono bg-white/15 px-1.5 py-0.5 rounded">${schoolConfig.ACADEMIC_YEAR}</span>
+          </div>
+
+          <!-- Isi Kartu -->
+          <div class="flex-1 px-2.5 py-1.5 flex items-center justify-between gap-2">
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="text-[11px] font-extrabold text-gray-900 leading-tight line-clamp-2">${std.nama}</div>
+              <div class="text-[9px] text-gray-600">NISN: <b class="text-gray-800">${std.nisn}</b></div>
+              <div class="text-[9px] text-gray-600 truncate">TTL: <span class="text-gray-800">${std.ttl}</span></div>
+              <div class="pt-0.5">
+                <span style="background:${theme.badgeBg}; color:${theme.badgeText};" class="inline-block px-2 py-0.5 rounded text-[9px] font-extrabold">
+                  Kelas: ${std.kelas}
+                </span>
+              </div>
+            </div>
+
+            <!-- QR Code -->
+            <div class="flex flex-col items-center flex-shrink-0">
+              <div id="qr-slot-${idx}" class="p-1 bg-white border border-gray-200 rounded-md"></div>
+              <span class="text-[7px] font-mono text-gray-400 mt-0.5">${std.nisn !== '-' ? std.nisn : std.id_siswa.slice(0, 8)}</span>
+            </div>
+          </div>
+
+          <!-- Footer Kartu -->
+          <div style="border-top: 1px solid #e2e8f0;" class="px-2.5 py-1 bg-slate-50 flex items-center justify-between text-[7.5px] text-gray-500">
+            <span>Scan QR saat datang & pulang</span>
+            <span class="font-bold text-gray-700">${schoolConfig.TEMPAT_TTD}</span>
+          </div>
+        </div>
+      `).join("");
+
+      // Render QR Code per kartu menggunakan qr_code_key (peserta_didik_id / id_siswa)
+      filtered.forEach((std, idx) => {
+        const slot = document.getElementById(`qr-slot-${idx}`);
+        if (slot) {
+          new QRCode(slot, {
+            text: std.qr_code_key,
+            width: 68,
+            height: 68,
+            colorDark: "#0f172a",
+            colorLight: "#ffffff",
+            correctLevel: QRCode.CorrectLevel.M
+          });
+        }
+      });
     }
 
-    setStatus('Pengaturan & logo berhasil disimpan!');
-    logoKiriFile = null;
-    logoKananFile = null;
-    buatPreview();
-  } catch(e) {
-    setStatus('Gagal menyimpan: ' + e.message, true);
-  }
-}
-
-function renderDaftar() {
-  const q = document.getElementById('cari').value.trim().toLowerCase();
-  const rows = siswa.filter(s => ( (s.nama||'') + ' ' + (s.nisn||'') + ' ' + (s.id_siswa||'') + ' ' + (s.kelas||'') + ' ' + (s.ttl||'') ).toLowerCase().includes(q));
-  if (!rows.length) {
-    document.getElementById('students').innerHTML = '<div class="empty">Tidak ada siswa yang cocok.</div>';
-    return;
-  }
-  let h = '<div class="student-row header"><div></div><div>Nama</div><div>NISN</div><div>Kelas</div><div>NISN/ID</div></div>';
-  h += rows.map(s => '<label class="student-row"><div><input type="checkbox" ' + (selected.has(s.id_siswa) ? 'checked' : '') + ' onchange="toggleSiswa(\'' + escAttr(s.id_siswa) + '\',this.checked)"></div><div><b>' + esc(s.nama) + '</b></div><div>' + esc(s.nisn || '-') + '</div><div>' + esc(s.kelas || '-') + '</div><div>' + esc(s.nisn || s.id_siswa) + '</div></label>').join('');
-  document.getElementById('students').innerHTML = h;
-}
-
-function toggleSiswa(id, on) { if (on) selected.add(id); else selected.delete(id); }
-function pilihSemua() { siswa.forEach(s => selected.add(s.id_siswa)); renderDaftar(); }
-function hapusSemua() { selected.clear(); renderDaftar(); }
-
-function buatPreview() {
-  const list = siswa.filter(s => selected.has(s.id_siswa));
-  const area = document.getElementById('printArea');
-  if (!list.length) {
-    area.innerHTML = '<div class="empty">Pilih siswa lalu klik Tampilkan Kartu Terpilih.</div>';
-    return;
-  }
-  const warna = document.getElementById('warna').value;
-  const bingkai = document.getElementById('bingkai').value;
-  const namaSekolah = document.getElementById('namaSekolah').value.trim() || 'SMKS UNGGULAN WAKATOBI';
-  let html = '';
-  for (let p = 0; p < list.length; p += 10) {
-    html += '<div class="page">';
-    list.slice(p, p + 10).forEach(s => html += kartuHtml(s, warna, bingkai, namaSekolah));
-    html += '</div>';
-  }
-  area.innerHTML = html;
-  requestAnimationFrame(() => list.forEach(s => {
-    const el = document.getElementById('qr_' + safeId(s.id_siswa));
-    if (el) {
-      el.innerHTML = '';
-      new QRCode(el, { text: s.qr_key || s.id_siswa, width: 120, height: 120, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
-    }
-  }));
-}
-
-function safeId(x){ return String(x || '').replace(/[^A-Za-z0-9_-]/g, '_'); }
-function ukuranKelas(teks){ const n = String(teks || '').trim().length; if (n <= 18) return '2.0'; if (n <= 24) return '1.85'; if (n <= 30) return '1.7'; return '1.55'; }
-function ukuranNama(teks){ const n = String(teks || '').trim().length; if (n <= 20) return '2.25'; if (n <= 25) return '2.15'; if (n <= 30) return '2.0'; if (n <= 36) return '1.9'; return '1.8'; }
-function ukuranTtl(teks){ const n = String(teks || '').trim().length; if (n <= 22) return '1.95'; if (n <= 28) return '1.8'; return '1.65'; }
-
-function kartuHtml(s, warna, bingkai, namaSekolah) {
-  const logoL = logoKiriData ? '<img class="logo left" src="' + logoKiriData + '" onerror="this.remove()">' : '';
-  const logoR = logoKananData ? '<img class="logo right" src="' + logoKananData + '" onerror="this.remove()">' : '';
-  return '<div class="card theme-' + esc(warna) + ' frame-' + esc(bingkai) + '"><div class="inner-frame"></div><div class="accent-stripe"></div>' + logoL + logoR + '<div class="school">' + esc(namaSekolah) + '</div><div class="line"></div><div class="line right"></div><div class="title">KARTU PELAJAR</div><div class="photo"><div class="photo-in">FOTO</div></div><div class="details"><div class="lbl">NAMA</div><div class="val nama" style="font-size:' + ukuranNama(s.nama || '-') + 'mm">' + esc(s.nama || '-') + '</div><div class="lbl">NISN</div><div class="val">' + esc(s.nisn || '-') + '</div><div class="lbl">TTL</div><div class="val ttl" style="font-size:' + ukuranTtl(s.ttl || '-') + 'mm">' + esc(s.ttl || '-') + '</div><div class="lbl">KELAS</div><div class="val kelas" style="font-size:' + ukuranKelas(s.kelas || '-') + 'mm">' + esc(s.kelas || '-') + '</div></div><div class="qr" id="qr_' + safeId(s.id_siswa) + '"></div><div class="footer-left">KARTU IDENTITAS SISWA</div><div class="footer-right">' + esc(namaSekolah) + '</div></div>';
-}
+    window.addEventListener("DOMContentLoaded", loadCardData);
+  </script>
+</body>
+</html>
