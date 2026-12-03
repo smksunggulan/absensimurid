@@ -1,0 +1,218 @@
+const SUPABASE_URL = "https://poqwhdfdhivldlzgsbzm.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBvcXdoZGZkaGl2bGRsemdzYnptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNTQ2MTcsImV4cCI6MjExMTgzMDYxN30.D4cOCE0czFeLM2-oXv2oSyoxWFSOqSKawb3XqGLSCdU";
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let siswa = [], selected = new Set(), logoKiriData = '', logoKananData = '';
+let logoKiriFile = null, logoKananFile = null;
+
+document.addEventListener('DOMContentLoaded', () => {
+  muatDataDanPengaturan();
+  document.getElementById('warna').addEventListener('change', buatPreview);
+  document.getElementById('bingkai').addEventListener('change', buatPreview);
+  document.getElementById('namaSekolah').addEventListener('input', buatPreview);
+  document.getElementById('logoKiri').addEventListener('change', e => bacaLogo(e, 'kiri'));
+  document.getElementById('logoKanan').addEventListener('change', e => bacaLogo(e, 'kanan'));
+});
+
+function esc(x){ return String(x == null ? '' : x).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m])); }
+function escAttr(x){ return String(x == null ? '' : x).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+function setStatus(t, bad = false){ const e = document.getElementById('status'); e.textContent = t; e.style.color = bad ? '#b91c1c' : '#166534'; }
+
+async function muatDataDanPengaturan() {
+  setStatus('Memuat data siswa & pengaturan dari Server...');
+  try {
+    const { data: stdData, error: stdError } = await supabaseClient
+      .from('siswa')
+      .select('*');
+
+    if (stdError) throw stdError;
+
+    siswa = (stdData || [])
+      .filter(s => !s.status || s.status === 'Aktif' || s.active === true)
+      .map(s => ({
+        id_siswa: s.id_siswa,
+        nama: s.nama_siswa || s.nama,
+        nisn: s.nisn || "-",
+        kelas: s.nama_kelas || s.kelas || "-",
+        ttl: s.ttl || "-",
+        qr_key: s.qr_code_key || s.id_siswa
+      }))
+      .sort((a, b) => a.nama.localeCompare(b.nama));
+
+    const { data: cfgData } = await supabaseClient.from('pengaturan_absensi').select('*');
+    const s = {};
+    if (cfgData) {
+      cfgData.forEach(item => s[item.kunci] = item.nilai);
+    }
+
+    document.getElementById('namaSekolah').value = s.SCHOOL_NAME || 'SMKS UNGGULAN WAKATOBI';
+    document.getElementById('warna').value = s.WARNA_KARTU || 'biru';
+    document.getElementById('bingkai').value = s.BINGKAI_KARTU || 'ganda';
+
+    const localKiri = localStorage.getItem("LOCAL_LOGO_KIRI");
+    const localKanan = localStorage.getItem("LOCAL_LOGO_KANAN");
+
+    if (localKiri) {
+      logoKiriData = localKiri;
+    } else {
+      const { data: daerahData } = supabaseClient.storage.from('media-sekolah').getPublicUrl('logo_kiri.png');
+      logoKiriData = daerahData ? daerahData.publicUrl : '';
+    }
+
+    if (localKanan) {
+      logoKananData = localKanan;
+    } else {
+      const { data: sekolahData } = supabaseClient.storage.from('media-sekolah').getPublicUrl('logo_kanan.png');
+      logoKananData = sekolahData ? sekolahData.publicUrl : '';
+    }
+
+    showLogo('kiri', logoKiriData);
+    showLogo('kanan', logoKananData);
+
+    renderDaftar();
+    buatPreview();
+    setStatus('Berhasil memuat ' + siswa.length + ' data siswa SMKS Unggulan Wakatobi dari Server!');
+
+  } catch(err) {
+    setStatus('Error koneksi Server: ' + err.message, true);
+  }
+}
+
+function bacaLogo(ev, pos) {
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  if (f.size > 2000000) { alert('Ukuran logo maksimal 2 MB.'); ev.target.value = ''; return; }
+  
+  if (pos === 'kiri') logoKiriFile = f;
+  else logoKananFile = f;
+
+  const r = new FileReader();
+  r.onload = () => {
+    if (pos === 'kiri') {
+      logoKiriData = r.result;
+      localStorage.setItem("LOCAL_LOGO_KIRI", r.result);
+    } else {
+      logoKananData = r.result;
+      localStorage.setItem("LOCAL_LOGO_KANAN", r.result);
+    }
+    showLogo(pos, r.result);
+    buatPreview();
+  };
+  r.readAsDataURL(f);
+}
+
+function showLogo(pos, data) {
+  const el = document.getElementById(pos === 'kiri' ? 'prevKiri' : 'prevKanan');
+  if (data && data.trim() !== '') {
+    el.innerHTML = '<img src="' + data + '" style="max-height:80px; object-fit:contain;" onerror="this.onerror=null; this.parentElement.innerHTML=\'<span>Belum ada logo</span>\';">';
+  } else {
+    el.innerHTML = '<span>Belum ada logo</span>';
+  }
+}
+
+function hapusLogo(pos) {
+  if (pos === 'kiri') {
+    logoKiriData = '';
+    logoKiriFile = null;
+    localStorage.removeItem("LOCAL_LOGO_KIRI");
+    document.getElementById('logoKiri').value = '';
+    showLogo('kiri', '');
+  } else {
+    logoKananData = '';
+    logoKananFile = null;
+    localStorage.removeItem("LOCAL_LOGO_KANAN");
+    document.getElementById('logoKanan').value = '';
+    showLogo('kanan', '');
+  }
+  buatPreview();
+}
+
+async function simpanPengaturan() {
+  setStatus('Menyimpan pengaturan ke Server...');
+  try {
+    const schoolName = document.getElementById('namaSekolah').value.trim();
+    const warna = document.getElementById('warna').value;
+    const bingkai = document.getElementById('bingkai').value;
+
+    const settingsArray = [
+      { kunci: 'SCHOOL_NAME', nilai: schoolName },
+      { kunci: 'WARNA_KARTU', nilai: warna },
+      { kunci: 'BINGKAI_KARTU', nilai: bingkai }
+    ];
+
+    await supabaseClient.from('pengaturan_absensi').upsert(settingsArray, { onConflict: 'kunci' });
+    localStorage.setItem("SCHOOL_NAME", schoolName);
+
+    if (logoKiriFile) {
+      try {
+        await supabaseClient.storage.from('media-sekolah').upload('logo_kiri.png', logoKiriFile, { upsert: true });
+      } catch(e) {}
+    }
+
+    if (logoKananFile) {
+      try {
+        await supabaseClient.storage.from('media-sekolah').upload('logo_kanan.png', logoKananFile, { upsert: true });
+      } catch(e) {}
+    }
+
+    setStatus('Pengaturan & logo berhasil disimpan!');
+    logoKiriFile = null;
+    logoKananFile = null;
+    buatPreview();
+  } catch(e) {
+    setStatus('Gagal menyimpan: ' + e.message, true);
+  }
+}
+
+function renderDaftar() {
+  const q = document.getElementById('cari').value.trim().toLowerCase();
+  const rows = siswa.filter(s => ( (s.nama||'') + ' ' + (s.nisn||'') + ' ' + (s.id_siswa||'') + ' ' + (s.kelas||'') + ' ' + (s.ttl||'') ).toLowerCase().includes(q));
+  if (!rows.length) {
+    document.getElementById('students').innerHTML = '<div class="empty">Tidak ada siswa yang cocok.</div>';
+    return;
+  }
+  let h = '<div class="student-row header"><div></div><div>Nama</div><div>NISN</div><div>Kelas</div><div>NISN/ID</div></div>';
+  h += rows.map(s => '<label class="student-row"><div><input type="checkbox" ' + (selected.has(s.id_siswa) ? 'checked' : '') + ' onchange="toggleSiswa(\'' + escAttr(s.id_siswa) + '\',this.checked)"></div><div><b>' + esc(s.nama) + '</b></div><div>' + esc(s.nisn || '-') + '</div><div>' + esc(s.kelas || '-') + '</div><div>' + esc(s.nisn || s.id_siswa) + '</div></label>').join('');
+  document.getElementById('students').innerHTML = h;
+}
+
+function toggleSiswa(id, on) { if (on) selected.add(id); else selected.delete(id); }
+function pilihSemua() { siswa.forEach(s => selected.add(s.id_siswa)); renderDaftar(); }
+function hapusSemua() { selected.clear(); renderDaftar(); }
+
+function buatPreview() {
+  const list = siswa.filter(s => selected.has(s.id_siswa));
+  const area = document.getElementById('printArea');
+  if (!list.length) {
+    area.innerHTML = '<div class="empty">Pilih siswa lalu klik Tampilkan Kartu Terpilih.</div>';
+    return;
+  }
+  const warna = document.getElementById('warna').value;
+  const bingkai = document.getElementById('bingkai').value;
+  const namaSekolah = document.getElementById('namaSekolah').value.trim() || 'SMKS UNGGULAN WAKATOBI';
+  let html = '';
+  for (let p = 0; p < list.length; p += 10) {
+    html += '<div class="page">';
+    list.slice(p, p + 10).forEach(s => html += kartuHtml(s, warna, bingkai, namaSekolah));
+    html += '</div>';
+  }
+  area.innerHTML = html;
+  requestAnimationFrame(() => list.forEach(s => {
+    const el = document.getElementById('qr_' + safeId(s.id_siswa));
+    if (el) {
+      el.innerHTML = '';
+      new QRCode(el, { text: s.qr_key || s.id_siswa, width: 120, height: 120, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+    }
+  }));
+}
+
+function safeId(x){ return String(x || '').replace(/[^A-Za-z0-9_-]/g, '_'); }
+function ukuranKelas(teks){ const n = String(teks || '').trim().length; if (n <= 18) return '2.0'; if (n <= 24) return '1.85'; if (n <= 30) return '1.7'; return '1.55'; }
+function ukuranNama(teks){ const n = String(teks || '').trim().length; if (n <= 20) return '2.25'; if (n <= 25) return '2.15'; if (n <= 30) return '2.0'; if (n <= 36) return '1.9'; return '1.8'; }
+function ukuranTtl(teks){ const n = String(teks || '').trim().length; if (n <= 22) return '1.95'; if (n <= 28) return '1.8'; return '1.65'; }
+
+function kartuHtml(s, warna, bingkai, namaSekolah) {
+  const logoL = logoKiriData ? '<img class="logo left" src="' + logoKiriData + '" onerror="this.remove()">' : '';
+  const logoR = logoKananData ? '<img class="logo right" src="' + logoKananData + '" onerror="this.remove()">' : '';
+  return '<div class="card theme-' + esc(warna) + ' frame-' + esc(bingkai) + '"><div class="inner-frame"></div><div class="accent-stripe"></div>' + logoL + logoR + '<div class="school">' + esc(namaSekolah) + '</div><div class="line"></div><div class="line right"></div><div class="title">KARTU PELAJAR</div><div class="photo"><div class="photo-in">FOTO</div></div><div class="details"><div class="lbl">NAMA</div><div class="val nama" style="font-size:' + ukuranNama(s.nama || '-') + 'mm">' + esc(s.nama || '-') + '</div><div class="lbl">NISN</div><div class="val">' + esc(s.nisn || '-') + '</div><div class="lbl">TTL</div><div class="val ttl" style="font-size:' + ukuranTtl(s.ttl || '-') + 'mm">' + esc(s.ttl || '-') + '</div><div class="lbl">KELAS</div><div class="val kelas" style="font-size:' + ukuranKelas(s.kelas || '-') + 'mm">' + esc(s.kelas || '-') + '</div></div><div class="qr" id="qr_' + safeId(s.id_siswa) + '"></div><div class="footer-left">KARTU IDENTITAS SISWA</div><div class="footer-right">' + esc(namaSekolah) + '</div></div>';
+}
