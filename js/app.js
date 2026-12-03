@@ -41,6 +41,38 @@ function renderMenuModalGrid() {
   grid.innerHTML = htmlContent;
 }
 
+// Menyisipkan card "Manajemen Siswa Pindahan / Tambah Siswa" di dalam halaman Pengaturan tanpa mengubah index.html
+function injectStudentShortcutInSettings() {
+  const settingsView = document.getElementById("view-settings");
+  if (!settingsView || document.getElementById("settings-manual-student-card")) return;
+
+  const card = document.createElement("div");
+  card.id = "settings-manual-student-card";
+  card.className = "bg-white p-4 rounded-2xl border border-teal-200 shadow-sm space-y-2.5 mb-3";
+  card.innerHTML = `
+    <div class="flex items-center justify-between border-b border-gray-100 pb-2">
+      <h3 class="font-bold text-xs text-teal-900 flex items-center gap-1.5">
+        <i class="fa-solid fa-user-plus text-teal-600"></i>
+        <span>Siswa Baru / Pindahan (Non-Dapodik)</span>
+      </h3>
+      <span class="text-[9px] font-extrabold bg-teal-50 text-teal-700 px-2 py-0.5 rounded-md border border-teal-200">Tersimpan ke Tabel Siswa</span>
+    </div>
+    <p class="text-[11px] text-gray-600 leading-relaxed">
+      Tambahkan siswa pindahan yang belum keluar dari Dapodik sekolah asal agar langsung tercatat di absensi, kartu QR, dan laporan.
+    </p>
+    <div class="grid grid-cols-2 gap-2">
+      <button onclick="toggleAddStudentModal()" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 rounded-xl text-xs shadow-sm flex items-center justify-center gap-1.5">
+        <i class="fa-solid fa-user-plus"></i> Tambah Siswa
+      </button>
+      <button onclick="toggleView('upload-batch')" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5">
+        <i class="fa-solid fa-file-csv"></i> Import CSV
+      </button>
+    </div>
+  `;
+
+  settingsView.appendChild(card);
+}
+
 function getTodayTimeConfig(dateObj) {
   const dayKeys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
   const dayKey = dayKeys[dateObj.getDay()];
@@ -171,7 +203,8 @@ function previewCSVFile() {
           nama: cols[2] || "",
           kelas: cols[3] || "Umum",
           ttl: cols[4] || "-",
-          active: true
+          active: true,
+          sumber_data: "MANUAL"
         });
       }
     }
@@ -220,17 +253,23 @@ async function processBatchUploadSiswa() {
 
     if (navigator.onLine) {
       try {
-        const mappedForSupabase = parsedBatchStudents.map(s => ({
-          peserta_didik_id: s.id_siswa,
+        const mappedForManualTable = parsedBatchStudents.map(s => ({
+          id_siswa: s.id_siswa,
           nisn: s.nisn,
           nama: s.nama,
+          nama_kelas: s.kelas,
           ttl: s.ttl,
-          status_aktif: s.active ? 'Aktif' : 'Non-Aktif'
+          status_aktif: true,
+          keterangan: "Import Kolektif Manual"
         }));
 
-        const { error } = await supabaseClient.from('dapodik_siswa').upsert(mappedForSupabase, { onConflict: 'peserta_didik_id' });
+        const { error } = await supabaseClient
+          .from('siswa_manual')
+          .upsert(mappedForManualTable, { onConflict: 'id_siswa' });
+
         if (!error) {
-          alert("Data siswa kolektif berhasil disimpan ke Server!");
+          await autoDownloadMasterStudents();
+          alert("Data siswa kolektif berhasil disimpan dan tampil di tabel siswa!");
         } else {
           alert("Gagal memperbarui Server: " + error.message);
         }
@@ -498,27 +537,32 @@ function filterStudentsList() {
   const container = document.getElementById('students-list-container');
   container.innerHTML = filtered.map(s => `
     <div class="bg-white p-3 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-      <div><h4 class="font-bold text-xs text-gray-900">${s.nama}</h4><p class="text-[10px] text-gray-500">NISN: ${s.nisn || '-'}</p></div>
+      <div>
+        <div class="flex items-center gap-1.5">
+          <h4 class="font-bold text-xs text-gray-900">${s.nama}</h4>
+          ${s.sumber_data === 'MANUAL' ? '<span class="px-1.5 py-0.2 bg-teal-50 text-teal-700 border border-teal-200 rounded text-[8px] font-extrabold">Pindahan</span>' : ''}
+        </div>
+        <p class="text-[10px] text-gray-500">NISN: ${s.nisn || '-'}</p>
+      </div>
       <span class="px-2 py-1 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded-lg">${s.kelas}</span>
     </div>
   `).join('');
 }
 
 function generateNextStudentId() {
-  if (!cachedStudents || cachedStudents.length === 0) return "S101";
-  let maxNum = 0, prefix = "S";
+  if (!cachedStudents || cachedStudents.length === 0) return "M101";
+  let maxNum = 100;
   cachedStudents.forEach(s => {
     if (s.id_siswa) {
       const cleanId = String(s.id_siswa).trim();
-      const match = cleanId.match(/^([a-zA-Z]+)(\d+)$/);
+      const match = cleanId.match(/^M(\d+)$/i);
       if (match) {
-        prefix = match[1]; 
-        const num = parseInt(match[2], 10);
+        const num = parseInt(match[1], 10);
         if (!isNaN(num) && num > maxNum) maxNum = num;
       }
     }
   });
-  return maxNum === 0 ? "S" + Date.now() : prefix + (maxNum + 1);
+  return "M" + (maxNum + 1);
 }
 
 function toggleView(viewName) {
@@ -535,7 +579,10 @@ function toggleView(viewName) {
   if (viewName === 'dashboard') renderDashboardView();
   if (viewName === 'tindak-lanjut') renderTindakLanjutView();
   if (viewName === 'hari-libur') renderHariLiburView();
-  if (viewName === 'settings') renderDaysConfigForm();
+  if (viewName === 'settings') {
+    injectStudentShortcutInSettings();
+    renderDaysConfigForm();
+  }
   if (viewName === 'about') updateAboutStorageMetrics();
   if (viewName === 'scanner') refreshRealtimeSessionUI();
   if (viewName === 'edit-students') renderEditStudentsList();
@@ -586,6 +633,7 @@ function renderEditStudentsList() {
             <span class="px-1.5 py-0.2 rounded text-[8px] font-extrabold ${isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
               ${isActive ? 'Aktif' : 'Non-Aktif'}
             </span>
+            ${s.sumber_data === 'MANUAL' ? '<span class="px-1.5 py-0.2 rounded text-[8px] font-extrabold bg-teal-100 text-teal-800">Manual</span>' : ''}
           </div>
           <p class="text-[10px] text-gray-500">NISN: ${s.nisn || '-'} | Kelas: <b>${s.kelas}</b></p>
         </div>
@@ -647,20 +695,38 @@ async function saveEditStudentDetails() {
 
       if (navigator.onLine) {
         try {
-          const { error } = await supabaseClient
-            .from('dapodik_siswa')
-            .update({
-              nama: std.nama,
-              nisn: std.nisn,
-              ttl: std.ttl,
-              status_aktif: std.active ? 'Aktif' : 'Non-Aktif'
-            })
-            .eq('peserta_didik_id', std.id_siswa);
+          if (std.sumber_data === "MANUAL") {
+            const { error } = await supabaseClient
+              .from('siswa_manual')
+              .update({
+                nama: std.nama,
+                nisn: std.nisn,
+                nama_kelas: std.kelas,
+                ttl: std.ttl,
+                status_aktif: std.active
+              })
+              .eq('id_siswa', std.id_siswa);
 
-          if (!error) {
-            alert("Perubahan data siswa berhasil disimpan ke Server!");
+            if (!error) {
+              alert("Perubahan data siswa pindahan berhasil disimpan ke Server!");
+            } else {
+              alert("Gagal memperbarui Server: " + error.message);
+            }
           } else {
-            alert("Gagal memperbarui Server: " + error.message);
+            // Untuk siswa Dapodik, hanya perbarui TTL dan status_aktif tanpa mengubah nama mentah Dapodik
+            const { error } = await supabaseClient
+              .from('dapodik_siswa')
+              .update({
+                ttl: std.ttl,
+                status_aktif: std.active
+              })
+              .eq('peserta_didik_id', std.id_siswa);
+
+            if (!error) {
+              alert("Perubahan status & TTL siswa Dapodik berhasil disimpan!");
+            } else {
+              alert("Gagal memperbarui Server: " + error.message);
+            }
           }
         } catch (e) {
           alert("Data tersimpan lokal.");
@@ -807,24 +873,44 @@ async function saveNewStudentToDB() {
   
   if (!idSiswa || !nama || !kelas) return alert("ID, Nama, dan Kelas Wajib diisi!");
 
-  const newStudentLocal = { id_siswa: idSiswa, nisn: nisn || "-", nama: nama, kelas: kelas, ttl: ttl || "-", active: true };
+  const newStudentLocal = {
+    id_siswa: idSiswa,
+    nisn: nisn || "-",
+    nama: nama,
+    kelas: kelas,
+    ttl: ttl || "-",
+    active: true,
+    sumber_data: "MANUAL"
+  };
+
   const tx = db.transaction("students", "readwrite");
   tx.objectStore("students").put(newStudentLocal);
   tx.oncomplete = async () => {
-    alert("Siswa baru berhasil disimpan!");
+    if (navigator.onLine) {
+      const { error } = await supabaseClient.from('siswa_manual').upsert([{
+        id_siswa: idSiswa,
+        nisn: nisn || "-",
+        nama: nama,
+        nama_kelas: kelas,
+        ttl: ttl || "-",
+        status_aktif: true,
+        keterangan: "Siswa Pindahan / Tambah Manual"
+      }], { onConflict: 'id_siswa' });
+
+      if (error) {
+        alert("Tersimpan di HP, namun gagal mengirim ke Server: " + error.message);
+      } else {
+        await autoDownloadMasterStudents();
+        alert("Siswa baru/pindahan berhasil disimpan dan langsung masuk ke tabel siswa!");
+      }
+    } else {
+      alert("Siswa baru tersimpan di HP (Mode Offline).");
+    }
+
     toggleAddStudentModal();
     loadStudentsView();
+    populateClassDropdowns();
   };
-
-  if (navigator.onLine) {
-    await supabaseClient.from('dapodik_siswa').insert([{
-      peserta_didik_id: idSiswa,
-      nisn: nisn || "-",
-      nama: nama,
-      ttl: ttl || "-",
-      status_aktif: "Aktif"
-    }]);
-  }
 }
 
 setInterval(() => {
@@ -846,6 +932,7 @@ window.onload = async () => {
   const storedRole = localStorage.getItem("USER_ROLE");
   if (storedRole) currentUserRole = storedRole;
   updateRoleUI();
+  injectStudentShortcutInSettings();
 
   const localSchoolName = localStorage.getItem("SCHOOL_NAME") || "SMKS UNGGULAN WAKATOBI";
   const localAcadYear = localStorage.getItem("ACADEMIC_YEAR") || "2026/2027";
