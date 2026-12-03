@@ -1,0 +1,357 @@
+const SUPABASE_URL = "https://poqwhdfdhivldlzgsbzm.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBvcXdoZGZkaGl2bGRsemdzYnptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNTQ2MTcsImV4cCI6MjExMTgzMDYxN30.D4cOCE0czFeLM2-oXv2oSyoxWFSOqSKawb3XqGLSCdU";
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let logoData = ''; 
+let logoFileObj = null;
+let jenis = 'HARIAN';
+let allStudentsList = [];
+
+function el(id){ return document.getElementById(id); }
+function esc(x){ return String(x==null?'':x).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m])); }
+function fmt(x){ return new Intl.NumberFormat('id-ID').format(Number(x)||0); }
+function pct(x){ return (Number(x)||0).toLocaleString('id-ID',{maximumFractionDigits:2})+'%'; }
+function today(){ return new Date().toISOString().slice(0,10); }
+
+async function loadSettings(){
+  try {
+    const { data: stdData } = await supabaseClient.from('siswa').select('*');
+    allStudentsList = (stdData || []).map(s => ({
+      id_siswa: s.id_siswa,
+      nama: s.nama_siswa || s.nama,
+      nisn: s.nisn || "-",
+      kelas: s.nama_kelas || s.kelas || "-",
+      active: s.status ? (s.status === 'Aktif') : (s.active !== undefined ? s.active : true)
+    })).filter(s => s.active);
+
+    const classes = [...new Set(allStudentsList.map(std => std.kelas))].filter(Boolean).sort();
+    fill('kelas', classes, 'Semua Kelas');
+
+    const { data: cfgData } = await supabaseClient.from('pengaturan_absensi').select('*');
+    const s = {};
+    if (cfgData) {
+      cfgData.forEach(item => s[item.kunci] = item.nilai);
+    }
+
+    const schoolName = s.SCHOOL_NAME || 'SMKS UNGGULAN WAKATOBI';
+    const principalName = s.PRINCIPAL_NAME || localStorage.getItem("PRINCIPAL_NAME") || '';
+    const principalNip = s.PRINCIPAL_NIP || localStorage.getItem("PRINCIPAL_NIP") || '';
+    const tempatTtd = s.TEMPAT_TTD || localStorage.getItem("TEMPAT_TTD") || 'Wakatobi';
+
+    el('namaSekolahGlobal').value = schoolName;
+    el('sekolahCetak').textContent = schoolName;
+    el('namaKepala').value = principalName;
+    el('nipKepala').value = principalNip;
+    el('tempatTtd').value = tempatTtd;
+
+    const localKop = localStorage.getItem("LOCAL_LOGO_KOP");
+    if (localKop) {
+      logoData = localKop;
+    } else {
+      const { data: kopData } = supabaseClient.storage.from('media-sekolah').getPublicUrl('kop_sekolah.png');
+      logoData = kopData ? kopData.publicUrl : '';
+    }
+
+    showLogo(logoData);
+    renderIdentity({
+      namaKepala: principalName,
+      nipKepala: principalNip
+    });
+
+  } catch(e) {
+    console.error("Gagal memuat pengaturan:", e);
+  }
+  
+  el('tanggal').value = today();
+  el('tanggalMulai').value = today();
+  el('tanggalSelesai').value = today();
+  el('bulan').value = String(new Date().getMonth() + 1);
+}
+
+function fill(id, a, first){
+  const e = el(id), old = e.value;
+  e.innerHTML = '<option value="">' + esc(first || 'Pilih') + '</option>';
+  (a || []).forEach(x => e.insertAdjacentHTML('beforeend', '<option value="' + esc(x) + '">' + esc(x) + '</option>'));
+  if([...e.options].some(o => o.value === old)) e.value = old;
+}
+
+el('logoFile').addEventListener('change', function(){
+  const f = this.files && this.files[0]; if(!f) return;
+  if(f.size > 2000000){ alert('Ukuran kop maksimal 2 MB.'); this.value = ''; return; }
+  logoFileObj = f;
+  const rd = new FileReader(); 
+  rd.onload = () => { 
+    logoData = rd.result; 
+    localStorage.setItem("LOCAL_LOGO_KOP", rd.result);
+    showLogo(logoData); 
+  }; 
+  rd.readAsDataURL(f);
+});
+
+function showLogo(src){
+  el('logoPreview').innerHTML = (src && src.trim() !== '') ? '<img src="' + src + '" alt="Kop sekolah" onerror="this.src=\'\'">' : 'Belum ada kop sekolah.';
+  el('logoCetak').innerHTML = (src && src.trim() !== '') ? '<img src="' + src + '" alt="Kop sekolah" onerror="this.src=\'\'">' : '';
+}
+
+async function simpanPengaturan(){
+  const schoolName = el('namaSekolahGlobal').value.trim();
+  const principalName = el('namaKepala').value.trim();
+  const principalNip = el('nipKepala').value.trim();
+  const tempatTtd = el('tempatTtd').value.trim();
+
+  el('statusSimpan').className = 'status';
+  el('statusSimpan').textContent = 'Menyimpan pengaturan ke Server...';
+  
+  try {
+    const settingsArray = [
+      { kunci: 'SCHOOL_NAME', nilai: schoolName },
+      { kunci: 'PRINCIPAL_NAME', nilai: principalName },
+      { kunci: 'PRINCIPAL_NIP', nilai: principalNip },
+      { kunci: 'TEMPAT_TTD', nilai: tempatTtd }
+    ];
+
+    await supabaseClient.from('pengaturan_absensi').upsert(settingsArray, { onConflict: 'kunci' });
+    await supabaseClient.from('pengaturan').upsert([{
+      id: 1,
+      nama_sekolah: schoolName,
+      kepala_sekolah: principalName,
+      nip_kepala_sekolah: principalNip
+    }], { onConflict: 'id' });
+
+    localStorage.setItem("SCHOOL_NAME", schoolName);
+    localStorage.setItem("PRINCIPAL_NAME", principalName);
+    localStorage.setItem("PRINCIPAL_NIP", principalNip);
+    localStorage.setItem("TEMPAT_TTD", tempatTtd);
+
+    if (logoFileObj) {
+      try {
+        await supabaseClient.storage.from('media-sekolah').upload('kop_sekolah.png', logoFileObj, { upsert: true });
+      } catch(err) {}
+    }
+
+    el('statusSimpan').className = 'status success';
+    el('statusSimpan').textContent = 'Pengaturan laporan & Kop berhasil disimpan!';
+    renderIdentity({ namaKepala: principalName, nipKepala: principalNip });
+    el('sekolahCetak').textContent = schoolName;
+
+  } catch(e) {
+    el('statusSimpan').className = 'status danger';
+    el('statusSimpan').textContent = e.message;
+  }
+}
+
+function renderIdentity(d){
+  el('kepalaCetak').textContent = d.namaKepala || 'Nama Kepala Sekolah';
+  el('nipCetak').textContent = d.nipKepala || '-';
+}
+
+function pilihJenis(j){
+  jenis = j;
+  document.querySelectorAll('.report-item').forEach(x => x.classList.toggle('active', x.dataset.jenis === j));
+  el('tanggalBox').classList.toggle('hidden', j !== 'HARIAN');
+  el('mulaiBox').classList.toggle('hidden', j !== 'MINGGUAN');
+  el('selesaiBox').classList.toggle('hidden', j !== 'MINGGUAN');
+  el('bulanBox').classList.toggle('hidden', j !== 'BULANAN');
+  el('semesterBox').classList.toggle('hidden', j !== 'SEMESTER');
+  el('judulLaporan').textContent = 'LAPORAN ABSENSI ' + j;
+}
+
+async function buatLaporan(){
+  el('loading').textContent = 'Mengambil data laporan dari Server...';
+  const selectedClass = el('kelas').value;
+
+  try {
+    let startDate = '', endDate = '', periodeLabel = '';
+    const yearVal = el('tahun').value || '2026';
+
+    if (jenis === 'HARIAN') {
+      startDate = el('tanggal').value;
+      endDate = el('tanggal').value;
+      periodeLabel = startDate;
+    } else if (jenis === 'MINGGUAN') {
+      startDate = el('tanggalMulai').value;
+      endDate = el('tanggalSelesai').value;
+      periodeLabel = `${startDate} s.d. ${endDate}`;
+    } else if (jenis === 'BULANAN') {
+      const monthVal = String(el('bulan').value).padStart(2, '0');
+      const lastDay = new Date(yearVal, monthVal, 0).getDate();
+      startDate = `${yearVal}-${monthVal}-01`;
+      endDate = `${yearVal}-${monthVal}-${lastDay}`;
+      const monthNames = ["", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+      periodeLabel = `${monthNames[parseInt(monthVal)]} ${yearVal}`;
+    } else if (jenis === 'SEMESTER') {
+      const semVal = el('semester').value;
+      if (semVal === '1') {
+        startDate = `${yearVal}-07-01`;
+        endDate = `${yearVal}-12-31`;
+        periodeLabel = `Semester 1 (Ganjil) ${yearVal}`;
+      } else {
+        startDate = `${yearVal}-01-01`;
+        endDate = `${yearVal}-06-30`;
+        periodeLabel = `Semester 2 (Genap) ${yearVal}`;
+      }
+    } else if (jenis === 'TAHUNAN') {
+      startDate = `${yearVal}-01-01`;
+      endDate = `${yearVal}-12-31`;
+      periodeLabel = `Tahun Ajaran ${yearVal}`;
+    }
+
+    let query = supabaseClient.from('absensi_harian').select('*').gte('tanggal', startDate).lte('tanggal', endDate);
+    if (selectedClass) {
+      query = query.eq('nama_kelas', selectedClass);
+    }
+
+    const { data: attendanceLogs, error } = await query;
+    if (error) throw error;
+
+    el('loading').textContent = '';
+
+    const filteredStudents = allStudentsList.filter(s => !selectedClass || s.kelas === selectedClass);
+
+    let reportRows = [];
+    let summary = { hadir: 0, terlambat: 0, bolos: 0, alpa: 0, sakit: 0, izin: 0, persentase: 0 };
+
+    if (jenis === 'HARIAN') {
+      filteredStudents.forEach(std => {
+        const rec = (attendanceLogs || []).find(a => String(a.id_siswa).trim().toUpperCase() === String(std.id_siswa).trim().toUpperCase());
+        
+        const jamPagi = rec ? (rec.jam_pagi || rec.waktu_masuk || '-') : '-';
+        const statusPagi = rec ? (rec.status_pagi || rec.status || '-') : '-';
+        const jamSiang = rec ? (rec.jam_siang || rec.waktu_pulang || '-') : '-';
+        const statusAkhir = rec ? (rec.status_akhir || rec.status || 'ALPA').toUpperCase() : 'ALPA';
+
+        if (statusAkhir === 'HADIR') summary.hadir++;
+        else if (statusAkhir === 'TERLAMBAT') summary.terlambat++;
+        else if (statusAkhir === 'ALPA') summary.alpa++;
+        else if (statusAkhir === 'BOLOS') summary.bolos++;
+        else if (statusAkhir === 'SAKIT') summary.sakit++;
+        else if (statusAkhir === 'IZIN') summary.izin++;
+
+        if (String(statusPagi).toUpperCase() === 'TERLAMBAT') summary.terlambat++;
+
+        reportRows.push({
+          nisn: std.nisn,
+          nama: std.nama,
+          jam_pagi: jamPagi,
+          status_pagi: statusPagi,
+          jam_siang: jamSiang,
+          status_akhir: statusAkhir
+        });
+      });
+
+      const totalHadirVal = summary.hadir + summary.terlambat;
+      summary.persentase = filteredStudents.length > 0 ? (totalHadirVal / filteredStudents.length) * 100 : 0;
+
+    } else {
+      filteredStudents.forEach(std => {
+        const stdLogs = (attendanceLogs || []).filter(a => String(a.id_siswa).trim().toUpperCase() === String(std.id_siswa).trim().toUpperCase());
+        
+        let cntHadir = 0, cntIzin = 0, cntAlpa = 0, cntSakit = 0, cntTerlambat = 0, cntBolos = 0;
+
+        stdLogs.forEach(l => {
+          const st = String(l.status_akhir || l.status || 'ALPA').toUpperCase();
+          if (st === 'HADIR') cntHadir++;
+          else if (st === 'IZIN') cntIzin++;
+          else if (st === 'ALPA') cntAlpa++;
+          else if (st === 'SAKIT') cntSakit++;
+          else if (st === 'BOLOS') cntBolos++;
+
+          if (String(l.status_pagi || '').toUpperCase() === 'TERLAMBAT') cntTerlambat++;
+        });
+
+        summary.hadir += cntHadir;
+        summary.izin += cntIzin;
+        summary.alpa += cntAlpa;
+        summary.sakit += cntSakit;
+        summary.terlambat += cntTerlambat;
+        summary.bolos += cntBolos;
+
+        const totalRecorded = stdLogs.length || 1;
+        const pctStd = Math.round(((cntHadir + cntTerlambat) / totalRecorded) * 100);
+
+        reportRows.push({
+          nisn: std.nisn,
+          nama: std.nama,
+          hadir: cntHadir,
+          izin: cntIzin,
+          alpa: cntAlpa,
+          sakit: cntSakit,
+          terlambat: cntTerlambat,
+          bolos: cntBolos,
+          persentase: pctStd
+        });
+      });
+
+      const totalAll = summary.hadir + summary.izin + summary.alpa + summary.sakit + summary.bolos;
+      summary.persentase = totalAll > 0 ? ((summary.hadir + summary.terlambat) / totalAll) * 100 : 0;
+    }
+
+    renderReport({
+      jenis: jenis,
+      periode: periodeLabel,
+      summary: summary,
+      rows: reportRows
+    });
+
+  } catch(e) {
+    el('loading').textContent = '';
+    alert('Gagal membuat laporan: ' + e.message);
+  }
+}
+
+function renderReport(r){
+  el('judulLaporan').textContent = 'LAPORAN ABSENSI ' + (r.jenis || jenis);
+  const kelasCetak = el('kelas').value || 'Semua Kelas';
+  el('filterCetak').textContent = 'Kelas: ' + kelasCetak;
+  el('periodeCetak').textContent = 'Periode: ' + (r.periode || '-');
+  
+  const sum = r.summary || { hadir:0, terlambat:0, bolos:0, alpa:0, sakit:0, izin:0, persentase:0 };
+  el('kHadir').textContent = fmt(sum.hadir);
+  el('kTerlambat').textContent = fmt(sum.terlambat);
+  el('kBolos').textContent = fmt(sum.bolos);
+  el('kAlpa').textContent = fmt(sum.alpa);
+  el('kSakit').textContent = fmt(sum.sakit);
+  el('kIzin').textContent = fmt(sum.izin);
+  el('kPersen').textContent = pct(sum.persentase);
+  
+  const head = el('thead'), body = el('tbody');
+  const rows = r.rows || r.data || [];
+  
+  if(jenis === 'HARIAN'){
+    head.innerHTML = '<tr><th>No.</th><th>NISN</th><th>Nama Siswa</th><th>Absen Pagi</th><th>Status Apel</th><th>Absen Siang</th><th>Keterangan</th></tr>';
+    if(!rows.length){ body.innerHTML = '<tr><td colspan="7" class="empty">Belum ada data absensi pada tanggal tersebut.</td></tr>'; return; }
+    body.innerHTML = rows.map((x, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(x.nisn || x.nis || '-') + '</td><td><b>' + esc(x.nama) + '</b></td><td>' + esc(x.jam_pagi || '-') + '</td><td>' + badgeApel(x.status_pagi) + '</td><td>' + esc(x.jam_siang || '-') + '</td><td>' + badgeStatus(x.status_akhir) + '</td></tr>').join('');
+  } else {
+    head.innerHTML = '<tr><th rowspan="2">No.</th><th rowspan="2">NISN</th><th rowspan="2">Nama Siswa</th><th colspan="6" style="text-align:center">Kehadiran</th><th rowspan="2">Persentase</th></tr><tr><th>Hadir</th><th>Izin</th><th>Alpa</th><th>Sakit</th><th>Terlambat</th><th>Bolos</th></tr>';
+    if(!rows.length){ body.innerHTML = '<tr><td colspan="10" class="empty">Belum ada data rekap pada periode tersebut.</td></tr>'; return; }
+    body.innerHTML = rows.map((x, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(x.nisn || x.nis || '-') + '</td><td><b>' + esc(x.nama) + '</b></td><td>' + fmt(x.hadir) + '</td><td>' + fmt(x.izin) + '</td><td>' + fmt(x.alpa) + '</td><td>' + fmt(x.sakit) + '</td><td>' + fmt(x.terlambat) + '</td><td>' + fmt(x.bolos) + '</td><td><b>' + pct(x.persentase) + '</b></td></tr>').join('');
+  }
+}
+
+function badgeStatus(s){
+  const v = String(s || '-').toUpperCase();
+  const cls = {HADIR:'hadir', TERLAMBAT:'terlambat', BOLOS:'bolos', ALPA:'alpa', SAKIT:'sakit', IZIN:'izin', KEGIATAN:'kegiatan'}[v] || '';
+  return '<span class="badge ' + cls + '">' + esc(v) + '</span>';
+}
+
+function badgeApel(s){
+  const v = String(s || '-').toUpperCase();
+  return v === 'TERLAMBAT' ? '<span class="badge terlambat">TERLAMBAT</span>' : esc(v);
+}
+
+function resetForm(){
+  jenis = 'HARIAN'; pilihJenis('HARIAN');
+  el('tanggal').value = today(); el('tanggalMulai').value = today(); el('tanggalSelesai').value = today();
+  el('kelas').value = '';
+  el('tbody').innerHTML = '<tr><td class="empty">Belum ada laporan.</td></tr>';
+}
+
+function cetak(){
+  el('tanggalCetak').textContent = new Date().toLocaleDateString('id-ID', {day:'2-digit', month:'long', year:'numeric'});
+  el('tempatCetak').textContent = el('tempatTtd').value.trim() || 'Wakatobi';
+  window.print();
+}
+
+el('tanggal').addEventListener('change', () => { if(jenis === 'HARIAN') buatLaporan(); });
+loadSettings();
+pilihJenis('HARIAN');
