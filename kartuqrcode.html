@@ -15,7 +15,7 @@ body{margin:0;font-family:Arial,sans-serif;background:#f3f6fa;color:#172033}
 .top h1{margin:0;color:#0b3b82;font-size:22px}
 .top p{margin:5px 0 0;color:#64748b;font-size:12px}
 .toolbar{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
-.field{background:#f8fafc;border:1px solid #dbe4ef;border-radius:12px;padding:10px;margin-bottom:8px}
+.field{background:#f8fafc;border:1px solid #dbe4ef;border-radius:12px;padding:10px}
 .field label{display:block;font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;margin-bottom:5px}
 .field input,.field select{width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;outline:none}
 .buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
@@ -24,19 +24,17 @@ body{margin:0;font-family:Arial,sans-serif;background:#f3f6fa;color:#172033}
 .secondary{background:#e2e8f0;color:#172033}
 .green{background:#16a05d;color:#fff}
 .status{margin-top:10px;font-size:12px;color:#64748b;font-weight:bold}
-.settings{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}
+.settings{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .logo-box{background:#f8fafc;border:1px dashed #94a3b8;border-radius:12px;padding:12px}
 .logo-preview{height:90px;display:flex;align-items:center;justify-content:center;margin-bottom:8px;background:#fff;border-radius:99px;border:1px solid #e2e8f0;overflow:hidden}
 .logo-preview img{max-width:100%;max-height:82px;object-fit:contain}
 .logo-preview span{color:#94a3b8;font-size:11px}
 .student-list{margin-top:14px;background:#fff;border:1px solid #dbe4ef;border-radius:15px;padding:12px;box-shadow:0 5px 20px #0f28500d}
-.list-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.list-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
 .list-head b{color:#0b3b82}
-.list-head-filters{display:flex;gap:8px;flex-wrap:wrap}
-.list-head select,.list-head input{padding:9px;border:1px solid #cbd5e1;border-radius:8px;background:#fff}
-.list-head input{width:240px}
-.students{max-height:260px;overflow:auto;border:1px solid #e2e8f0;border-radius:9px;margin-top:10px}
-.student-row{display:grid;grid-template-columns:35px 1fr 100px 1fr 90px;gap:8px;padding:8px;border-bottom:1px solid #edf2f7;font-size:11px;align-items:center}
+.list-head input{width:260px;padding:9px;border:1px solid #cbd5e1;border-radius:8px}
+.students{max-height:260px;overflow:auto;border:1px solid #e2e8f0;border-radius:9px}
+.student-row{display:grid;grid-template-columns:35px 1fr 100px 1fr 80px;gap:8px;padding:8px;border-bottom:1px solid #edf2f7;font-size:11px;align-items:center}
 .student-row:last-child{border-bottom:0}
 .student-row.header{font-weight:800;background:#eef4fb;position:sticky;top:0}
 .preview-wrap{margin-top:14px;background:#fff;border:1px solid #dbe4ef;border-radius:15px;padding:14px;box-shadow:0 5px 20px #0f28500d;overflow-x:auto}
@@ -132,13 +130,10 @@ body{margin:0;font-family:Arial,sans-serif;background:#f3f6fa;color:#172033}
   <section class="student-list no-print">
     <div class="list-head">
       <b>Daftar Siswa Aktif</b>
-      <div class="list-head-filters">
-        <select id="filterKelas" onchange="renderDaftar()"><option value="">Semua Kelas</option></select>
-        <input id="cari" placeholder="Cari nama / NISN / ID / Kelas..." oninput="renderDaftar()">
-      </div>
+      <input id="cari" placeholder="Cari nama / NISN / ID / Kelas..." oninput="renderDaftar()">
     </div>
     <div class="buttons" style="margin-top:0">
-      <button class="btn secondary" onclick="pilihSemua()">Pilih Semua (Filter)</button>
+      <button class="btn secondary" onclick="pilihSemua()">Pilih Semua</button>
       <button class="btn secondary" onclick="hapusSemua()">Hapus Semua</button>
       <button class="btn primary" onclick="buatPreview()">Tampilkan Kartu Terpilih</button>
     </div>
@@ -171,7 +166,6 @@ document.addEventListener('DOMContentLoaded', () => {
 function esc(x){ return String(x == null ? '' : x).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m])); }
 function escAttr(x){ return String(x == null ? '' : x).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
 function setStatus(t, bad = false){ const e = document.getElementById('status'); e.textContent = t; e.style.color = bad ? '#b91c1c' : '#166534'; }
-
 function toProperName(str) {
   if (!str) return "";
   const parts = String(str).trim().split(",");
@@ -189,7 +183,7 @@ async function muatDataDanPengaturan() {
     if (stdError) throw stdError;
 
     siswa = (stdData || [])
-      .filter(s => s.active === undefined || s.active === true || s.status === 'Aktif' || s.status_aktif === true)
+      .filter(s => !s.status || s.status === 'Aktif' || s.active === true || s.status_aktif === true)
       .map(s => ({
         id_siswa: String(s.id_siswa || s.peserta_didik_id || "").trim(),
         nama: toProperName(s.nama_siswa || s.nama || ""),
@@ -198,34 +192,23 @@ async function muatDataDanPengaturan() {
         ttl: String(s.ttl || "-").trim(),
         qr_key: String(s.qr_code_key || s.id_siswa || s.peserta_didik_id || "").trim()
       }))
-      .filter(s => s.id_siswa && s.nama)
-      .sort((a, b) => a.kelas.localeCompare(b.kelas) || a.nama.localeCompare(b.nama));
+      .sort((a, b) => a.nama.localeCompare(b.nama));
 
-    // Isi dropdown filter kelas
-    const classes = [...new Set(siswa.map(s => s.kelas))].filter(Boolean).sort();
-    const filterEl = document.getElementById('filterKelas');
-    const prevCls = filterEl.value;
-    filterEl.innerHTML = '<option value="">Semua Kelas (' + siswa.length + ')</option>' +
-      classes.map(c => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('');
-    if (classes.includes(prevCls)) filterEl.value = prevCls;
-
-    // Muat pengaturan dari tabel pengaturan_absensi dan pengaturan
     const [{ data: cfgAbs }, { data: cfgMaster }] = await Promise.all([
       supabaseClient.from('pengaturan_absensi').select('*'),
       supabaseClient.from('pengaturan').select('*')
     ]);
-
     const s = {};
     if (cfgMaster && cfgMaster.length > 0 && cfgMaster[0].nama_sekolah) {
       s.SCHOOL_NAME = cfgMaster[0].nama_sekolah;
     }
-    if (cfgAbs && Array.isArray(cfgAbs)) {
-      cfgAbs.forEach(item => { if (item.kunci) s[item.kunci] = item.nilai; });
+    if (cfgAbs) {
+      cfgAbs.forEach(item => s[item.kunci] = item.nilai);
     }
 
     document.getElementById('namaSekolah').value = s.SCHOOL_NAME || localStorage.getItem("SCHOOL_NAME") || 'SMKS UNGGULAN WAKATOBI';
-    document.getElementById('warna').value = s.WARNA_KARTU || localStorage.getItem("WARNA_KARTU") || 'biru';
-    document.getElementById('bingkai').value = s.BINGKAI_KARTU || localStorage.getItem("BINGKAI_KARTU") || 'ganda';
+    document.getElementById('warna').value = s.WARNA_KARTU || 'biru';
+    document.getElementById('bingkai').value = s.BINGKAI_KARTU || 'ganda';
 
     const localKiri = localStorage.getItem("LOCAL_LOGO_KIRI");
     const localKanan = localStorage.getItem("LOCAL_LOGO_KANAN");
@@ -320,10 +303,7 @@ async function simpanPengaturan() {
 
     await supabaseClient.from('pengaturan_absensi').upsert(settingsArray, { onConflict: 'kunci' });
     await supabaseClient.from('pengaturan').upsert([{ id: 1, nama_sekolah: schoolName }], { onConflict: 'id' });
-
     localStorage.setItem("SCHOOL_NAME", schoolName);
-    localStorage.setItem("WARNA_KARTU", warna);
-    localStorage.setItem("BINGKAI_KARTU", bingkai);
 
     if (logoKiriFile) {
       try {
@@ -352,29 +332,20 @@ async function simpanPengaturan() {
   }
 }
 
-function getFilteredRows() {
-  const q = document.getElementById('cari').value.trim().toLowerCase();
-  const cls = document.getElementById('filterKelas').value;
-  return siswa.filter(s => {
-    const matchCls = !cls || s.kelas === cls;
-    const matchQ = !q || ((s.nama||'') + ' ' + (s.nisn||'') + ' ' + (s.id_siswa||'') + ' ' + (s.kelas||'') + ' ' + (s.ttl||'')).toLowerCase().includes(q);
-    return matchCls && matchQ;
-  });
-}
-
 function renderDaftar() {
-  const rows = getFilteredRows();
+  const q = document.getElementById('cari').value.trim().toLowerCase();
+  const rows = siswa.filter(s => ( (s.nama||'') + ' ' + (s.nisn||'') + ' ' + (s.id_siswa||'') + ' ' + (s.kelas||'') + ' ' + (s.ttl||'') ).toLowerCase().includes(q));
   if (!rows.length) {
     document.getElementById('students').innerHTML = '<div class="empty">Tidak ada siswa yang cocok.</div>';
     return;
   }
   let h = '<div class="student-row header"><div></div><div>Nama</div><div>NISN</div><div>Kelas</div><div>ID</div></div>';
-  h += rows.map(s => '<label class="student-row"><div><input type="checkbox" ' + (selected.has(s.id_siswa) ? 'checked' : '') + ' onchange="toggleSiswa(\'' + escAttr(s.id_siswa) + '\',this.checked)"></div><div><b>' + esc(s.nama) + '</b></div><div>' + esc(s.nisn || '-') + '</div><div>' + esc(s.kelas || '-') + '</div><div title="' + esc(s.id_siswa) + '">' + esc(s.id_siswa.length > 10 ? s.id_siswa.slice(0, 8) + '...' : s.id_siswa) + '</div></label>').join('');
+  h += rows.map(s => '<label class="student-row"><div><input type="checkbox" ' + (selected.has(s.id_siswa) ? 'checked' : '') + ' onchange="toggleSiswa(\'' + escAttr(s.id_siswa) + '\',this.checked)"></div><div><b>' + esc(s.nama) + '</b></div><div>' + esc(s.nisn || '-') + '</div><div>' + esc(s.kelas || '-') + '</div><div>' + esc(s.id_siswa) + '</div></label>').join('');
   document.getElementById('students').innerHTML = h;
 }
 
 function toggleSiswa(id, on) { if (on) selected.add(id); else selected.delete(id); }
-function pilihSemua() { getFilteredRows().forEach(s => selected.add(s.id_siswa)); renderDaftar(); }
+function pilihSemua() { siswa.forEach(s => selected.add(s.id_siswa)); renderDaftar(); }
 function hapusSemua() { selected.clear(); renderDaftar(); }
 
 function buatPreview() {
@@ -386,7 +357,7 @@ function buatPreview() {
   }
   const warna = document.getElementById('warna').value;
   const bingkai = document.getElementById('bingkai').value;
-  const namaSekolah = document.getElementById('namaSekolah').value.trim() || 'SMKS UNGGULAN WAKATOBI';
+  const namaSekolah = document.getElementById('namaSekolah').value.trim() || 'Sistem Absensi Siswa';
   let html = '';
   for (let p = 0; p < list.length; p += 10) {
     html += '<div class="page">';
