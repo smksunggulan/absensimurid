@@ -80,7 +80,7 @@ body{margin:0;font-family:Arial,sans-serif;background:#f4f7fb;color:#172033}
   </div>
   <div class="row3">
     <div class="field" id="bulanBox"><label>Bulan</label><select id="bulan"><option value="1">Januari</option><option value="2">Februari</option><option value="3">Maret</option><option value="4">April</option><option value="5">Mei</option><option value="6">Juni</option><option value="7">Juli</option><option value="8">Agustus</option><option value="9">September</option><option value="10">Oktober</option><option value="11">November</option><option value="12">Desember</option></select></div>
-    <div class="field"><label>Tahun</label><select id="tahun"><option value="2027">2027</option><option value="2026" selected>2026</option><option value="2025">2025</option></select></div>
+    <div class="field"><label>Tahun</label><select id="tahun"><option value="2026">2026</option><option value="2025">2025</option></select></div>
     <div class="field" id="semesterBox"><label>Semester</label><select id="semester"><option value="1">Semester 1 (Jul-Des)</option><option value="2">Semester 2 (Jan-Jun)</option></select></div>
   </div>
 </section>
@@ -120,7 +120,7 @@ body{margin:0;font-family:Arial,sans-serif;background:#f4f7fb;color:#172033}
   </div>
   <div class="principal">
     <div><span id="tempatCetak"></span>, <span id="tanggalCetak"></span></div>
-    <div>Kepala <span id="sekolahCetak">Sekolah</span>,</div><br><br><br><br><br><br>
+    <div>Plt. Kepala <span id="sekolahCetak">Sekolah</span>,</div><br><br><br><br><br><br>
     <b id="kepalaCetak">Nama Kepala Sekolah</b><br>
     NIP. <span id="nipCetak">-</span>
   </div>
@@ -142,11 +142,7 @@ function el(id){ return document.getElementById(id); }
 function esc(x){ return String(x==null?'':x).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m])); }
 function fmt(x){ return new Intl.NumberFormat('id-ID').format(Number(x)||0); }
 function pct(x){ return (Number(x)||0).toLocaleString('id-ID',{maximumFractionDigits:2})+'%'; }
-function today(){
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
+function today(){ return new Date().toISOString().slice(0,10); }
 function toProperName(str) {
   if (!str) return "";
   const parts = String(str).trim().split(",");
@@ -157,16 +153,13 @@ function toProperName(str) {
 async function loadSettings(){
   try {
     const { data: stdData } = await supabaseClient.from('siswa').select('*');
-    allStudentsList = (stdData || [])
-      .filter(s => s.active === undefined || s.active === true || s.status === 'Aktif' || s.status_aktif === true)
-      .map(s => ({
-        id_siswa: String(s.id_siswa || s.peserta_didik_id || "").trim(),
-        nama: toProperName(s.nama_siswa || s.nama || ""),
-        nisn: String(s.nisn || "-").trim(),
-        kelas: String(s.nama_kelas || s.kelas || "").trim()
-      }))
-      .filter(s => s.id_siswa && s.nama)
-      .sort((a, b) => a.kelas.localeCompare(b.kelas) || a.nama.localeCompare(b.nama));
+    allStudentsList = (stdData || []).map(s => ({
+      id_siswa: String(s.id_siswa || s.peserta_didik_id || "").trim(),
+      nama: toProperName(s.nama_siswa || s.nama || ""),
+      nisn: String(s.nisn || "-").trim(),
+      kelas: String(s.nama_kelas || s.kelas || "").trim(),
+      active: s.status ? (s.status === 'Aktif') : (s.active !== undefined ? s.active : true)
+    })).filter(s => s.active);
 
     const classes = [...new Set(allStudentsList.map(std => std.kelas))].filter(Boolean).sort();
     fill('kelas', classes, 'Semua Kelas');
@@ -175,7 +168,6 @@ async function loadSettings(){
       supabaseClient.from('pengaturan_absensi').select('*'),
       supabaseClient.from('pengaturan').select('*')
     ]);
-
     const s = {};
     if (cfgMaster && cfgMaster.length > 0) {
       const m = cfgMaster[0];
@@ -183,8 +175,8 @@ async function loadSettings(){
       if (m.kepala_sekolah) s.PRINCIPAL_NAME = m.kepala_sekolah;
       if (m.nip_kepala_sekolah) s.PRINCIPAL_NIP = m.nip_kepala_sekolah;
     }
-    if (cfgAbs && Array.isArray(cfgAbs)) {
-      cfgAbs.forEach(item => { if (item.kunci) s[item.kunci] = item.nilai; });
+    if (cfgAbs) {
+      cfgAbs.forEach(item => s[item.kunci] = item.nilai);
     }
 
     const schoolName = s.SCHOOL_NAME || localStorage.getItem("SCHOOL_NAME") || 'SMKS UNGGULAN WAKATOBI';
@@ -243,8 +235,8 @@ el('logoFile').addEventListener('change', function(){
 });
 
 function showLogo(src){
-  el('logoPreview').innerHTML = (src && src.trim() !== '') ? '<img src="' + src + '" alt="Kop sekolah" onerror="this.parentElement.innerHTML=\'Belum ada kop sekolah.\'">' : 'Belum ada kop sekolah.';
-  el('logoCetak').innerHTML = (src && src.trim() !== '') ? '<img src="' + src + '" alt="Kop sekolah" onerror="this.remove()">' : '';
+  el('logoPreview').innerHTML = (src && src.trim() !== '') ? '<img src="' + src + '" alt="Kop sekolah" onerror="this.src=\'\'">' : 'Belum ada kop sekolah.';
+  el('logoCetak').innerHTML = (src && src.trim() !== '') ? '<img src="' + src + '" alt="Kop sekolah" onerror="this.src=\'\'">' : '';
 }
 
 async function simpanPengaturan(){
@@ -383,7 +375,7 @@ async function buatLaporan(){
         else if (statusAkhir === 'SAKIT') summary.sakit++;
         else if (statusAkhir === 'IZIN') summary.izin++;
 
-        if (statusPagi === 'TERLAMBAT' && statusAkhir !== 'TERLAMBAT') summary.terlambat++;
+        if (statusPagi === 'TERLAMBAT') summary.terlambat++;
 
         reportRows.push({
           nisn: std.nisn,
