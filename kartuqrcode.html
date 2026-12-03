@@ -47,7 +47,7 @@ body{margin:0;font-family:Arial,sans-serif;background:#f3f6fa;color:#172033}
 .logo{position:absolute;top:2.5mm;width:13mm;height:13mm;object-fit:contain;z-index:3}
 .logo.left{left:5mm}
 .logo.right{right:5mm}
-.school{position:absolute;top:2.8mm;left:19mm;right:19mm;text-align:center;font-size:4.1mm;line-height:1.05;font-weight:900;color:var(--ink,#0b2c63);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:3}
+.school{position:absolute;top:2.6mm;left:18.2mm;right:18.2mm;height:6.8mm;display:flex;align-items:center;justify-content:center;text-align:center;font-size:4.1mm;line-height:1.05;font-weight:900;color:var(--ink,#0b2c63);white-space:nowrap;overflow:hidden;letter-spacing:-.04mm;z-index:3}
 .line{position:absolute;top:10.5mm;left:17mm;width:8mm;height:.5mm;background:var(--secondary,#f5b700);z-index:3}
 .line.right{left:auto;right:17mm}
 .title{position:absolute;top:10mm;left:19mm;right:19mm;height:7mm;background:var(--accent,#0b3b82);border-radius:5mm;text-align:center;color:#fff;font-size:3.1mm;font-weight:900;line-height:7mm;z-index:3}
@@ -375,6 +375,15 @@ function buatPreview() {
 }
 
 function safeId(x){ return String(x || '').replace(/[^A-Za-z0-9_-]/g, '_'); }
+function ukuranSekolah(teks){
+  const n = String(teks || '').trim().length;
+  if (n <= 16) return '4.1';
+  if (n <= 20) return '3.5';
+  if (n <= 24) return '3.05';
+  if (n <= 28) return '2.65';
+  if (n <= 34) return '2.25';
+  return '1.95';
+}
 function ukuranKelas(teks){ const n = String(teks || '').trim().length; if (n <= 18) return '2.0'; if (n <= 24) return '1.85'; if (n <= 30) return '1.7'; return '1.55'; }
 function ukuranNama(teks){ const n = String(teks || '').trim().length; if (n <= 20) return '2.25'; if (n <= 25) return '2.15'; if (n <= 30) return '2.0'; if (n <= 36) return '1.9'; return '1.8'; }
 function ukuranTtl(teks){ const n = String(teks || '').trim().length; if (n <= 22) return '1.95'; if (n <= 28) return '1.8'; return '1.65'; }
@@ -382,7 +391,7 @@ function ukuranTtl(teks){ const n = String(teks || '').trim().length; if (n <= 2
 function kartuHtml(s, warna, bingkai, namaSekolah) {
   const logoL = logoKiriData ? '<img class="logo left" src="' + logoKiriData + '" onerror="this.remove()">' : '';
   const logoR = logoKananData ? '<img class="logo right" src="' + logoKananData + '" onerror="this.remove()">' : '';
-  return '<div class="card theme-' + esc(warna) + ' frame-' + esc(bingkai) + '"><div class="inner-frame"></div><div class="accent-stripe"></div>' + logoL + logoR + '<div class="school">' + esc(namaSekolah) + '</div><div class="line"></div><div class="line right"></div><div class="title">KARTU PELAJAR</div><div class="photo"><div class="photo-in">FOTO</div></div><div class="details"><div class="lbl">NAMA</div><div class="val nama" style="font-size:' + ukuranNama(s.nama || '-') + 'mm">' + esc(s.nama || '-') + '</div><div class="lbl">NISN</div><div class="val">' + esc(s.nisn || '-') + '</div><div class="lbl">TTL</div><div class="val ttl" style="font-size:' + ukuranTtl(s.ttl || '-') + 'mm">' + esc(s.ttl || '-') + '</div><div class="lbl">KELAS</div><div class="val kelas" style="font-size:' + ukuranKelas(s.kelas || '-') + 'mm">' + esc(s.kelas || '-') + '</div></div><div class="qr" id="qr_' + safeId(s.id_siswa) + '"></div><div class="footer-left">KARTU IDENTITAS SISWA</div><div class="footer-right">' + esc(namaSekolah) + '</div></div>';
+  return '<div class="card theme-' + esc(warna) + ' frame-' + esc(bingkai) + '"><div class="inner-frame"></div><div class="accent-stripe"></div>' + logoL + logoR + '<div class="school" style="font-size:' + ukuranSekolah(namaSekolah) + 'mm">' + esc(namaSekolah) + '</div><div class="line"></div><div class="line right"></div><div class="title">KARTU PELAJAR</div><div class="photo"><div class="photo-in">FOTO</div></div><div class="details"><div class="lbl">NAMA</div><div class="val nama" style="font-size:' + ukuranNama(s.nama || '-') + 'mm">' + esc(s.nama || '-') + '</div><div class="lbl">NISN</div><div class="val">' + esc(s.nisn || '-') + '</div><div class="lbl">TTL</div><div class="val ttl" style="font-size:' + ukuranTtl(s.ttl || '-') + 'mm">' + esc(s.ttl || '-') + '</div><div class="lbl">KELAS</div><div class="val kelas" style="font-size:' + ukuranKelas(s.kelas || '-') + 'mm">' + esc(s.kelas || '-') + '</div></div><div class="qr" id="qr_' + safeId(s.id_siswa) + '"></div><div class="footer-left">KARTU IDENTITAS SISWA</div><div class="footer-right">' + esc(namaSekolah) + '</div></div>';
 }
 </script>
 </body>
